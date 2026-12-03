@@ -12,6 +12,16 @@ class AppConstants {
     phone: '+380 (67) 123-45-67',
   );
 
+  // Каталог готових аватарів профілю із HTTPS-посиланнями (згідно з п. 4 методичних вказівок Лаб 4)
+  static const List<String> presetAvatarUrls = [
+    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
+    'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150',
+    'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150',
+    'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150',
+    'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?w=150',
+    'https://images.unsplash.com/photo-1580489944761-15a19d654956?w=150',
+  ];
+
   // Категорії інструментів згідно макетів (image6.png, image12.png)
   static const List<String> categories = [
     'Усі',

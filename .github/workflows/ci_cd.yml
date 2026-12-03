@@ -1,0 +1,117 @@
+name: Home Toolbox CI/CD (Web + Firebase Hosting)
+
+on:
+  push:
+    branches: [ main, master, develop ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Цільове середовище збірки (dev або prod)'
+        required: true
+        default: 'prod'
+        type: choice
+        options:
+          - prod
+          - dev
+
+jobs:
+  build_and_test:
+    name: Analyze, Test & Build Web
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 1. Отримання вихідного коду (Checkout)
+        uses: actions/checkout@v4
+
+      - name: 2. Налаштування Flutter SDK
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.4'
+          channel: 'stable'
+          cache: true
+
+      - name: 3. Встановлення залежностей (flutter pub get)
+        run: flutter pub get
+
+      - name: 4. Статичний аналіз коду (flutter analyze)
+        run: flutter analyze --no-fatal-infos
+
+      - name: 5. Запуск автоматизованих тестів (flutter test)
+        run: flutter test
+
+      - name: 6. Визначення конфігурації середовища (dev / prod)
+        id: select_env
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TARGET_ENV="${{ inputs.environment }}"
+          elif [ "${{ github.ref_name }}" = "develop" ]; then
+            TARGET_ENV="dev"
+          else
+            TARGET_ENV="prod"
+          fi
+          echo "TARGET_ENV=$TARGET_ENV" >> $GITHUB_ENV
+          echo "ENV_FILE=.env.$TARGET_ENV" >> $GITHUB_ENV
+          echo "Обрано конфігурацію: $TARGET_ENV (файл .env.$TARGET_ENV)"
+
+      - name: 7. Збирання Flutter Web з конфігурацією
+        run: flutter build web --release --dart-define-from-file=${{ env.ENV_FILE }}
+
+      - name: 8. Збереження артефакту збірки (build/web)
+        uses: actions/upload-artifact@v4
+        with:
+          name: home-toolbox-web-${{ env.TARGET_ENV }}
+          path: build/web
+          retention-days: 14
+
+  deploy_firebase_hosting:
+    name: Deploy to Firebase Hosting
+    needs: build_and_test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 1. Отримання конфігурації проєкту (firebase.json)
+        uses: actions/checkout@v4
+
+      - name: 2. Визначення цільового середовища
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TARGET_ENV="${{ inputs.environment }}"
+          elif [ "${{ github.ref_name }}" = "develop" ]; then
+            TARGET_ENV="dev"
+          else
+            TARGET_ENV="prod"
+          fi
+          echo "TARGET_ENV=$TARGET_ENV" >> $GITHUB_ENV
+
+      - name: 3. Завантаження артефакту вебзбірки
+        uses: actions/download-artifact@v4
+        with:
+          name: home-toolbox-web-${{ env.TARGET_ENV }}
+          path: build/web
+
+      - name: 4. Перевірка наявності секрету Firebase
+        id: check_secret
+        shell: bash
+        env:
+          FIREBASE_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_HOME_TOOLBOX }}
+        run: |
+          if [ -n "$FIREBASE_SA" ]; then
+            echo "has_secret=true" >> $GITHUB_OUTPUT
+          else
+            echo "has_secret=false" >> $GITHUB_OUTPUT
+            echo "УВАГА: Секрет FIREBASE_SERVICE_ACCOUNT_HOME_TOOLBOX не додано. Деплой пропущено, артефакт збірки збережено."
+          fi
+
+      - name: 5. Розгортання у Firebase Hosting
+        if: steps.check_secret.outputs.has_secret == 'true'
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_HOME_TOOLBOX }}
+          channelId: live
+          projectId: home-toolbox-pvl-2026

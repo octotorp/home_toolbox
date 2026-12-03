@@ -6,6 +6,7 @@ class AppTheme {
   // Brand colors
   static const Color primarySeedColor = Color(0xFF006A6A);
   static const Color primaryTeal = Color(0xFF006A6A);
+  static const Color primaryColor = Color(0xFF006A6A);
   static const Color scaffoldBackgroundColor = Color(0xFFF4FBFA);
   static const Color surfaceColor = Colors.white;
   static const Color cardBgColor = Color(0xFFE8F2F0);

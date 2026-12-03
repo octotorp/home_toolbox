@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import '../../models/tool_item.dart';
 import '../theme/app_theme.dart';
+import 'remote_image_box.dart';
 
-/// Віджет картки інструмента у списку або на адаптивній панелі
+/// Віджет картки інструмента у списку або на адаптивній панелі (з підтримкою фото з хмарного сховища).
 class ToolCard extends StatelessWidget {
   final ToolItem tool;
   final bool isSelected;
@@ -51,7 +52,7 @@ class ToolCard extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           child: Row(
             children: [
-              // Іконка інструмента
+              // Мініатюра фото інструмента або стандартна іконка
               Container(
                 width: 48,
                 height: 48,
@@ -59,10 +60,16 @@ class ToolCard extends StatelessWidget {
                   color: const Color(0xFFCCDEDA),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: const Icon(
-                  Icons.build_rounded,
-                  color: AppTheme.primaryTeal,
-                  size: 22,
+                clipBehavior: Clip.antiAlias,
+                child: RemoteImageBox(
+                  imageUrl: tool.photoUrl,
+                  width: 48,
+                  height: 48,
+                  fallback: const Icon(
+                    Icons.build_rounded,
+                    color: AppTheme.primaryTeal,
+                    size: 22,
+                  ),
                 ),
               ),
               const SizedBox(width: 14),
@@ -98,7 +105,8 @@ class ToolCard extends StatelessWidget {
 
               // Бейдж статусу / стану
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                 decoration: BoxDecoration(
                   color: _badgeBg,
                   borderRadius: BorderRadius.circular(20),

@@ -1,16 +1,19 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:equatable/equatable.dart';
+
 enum ToolStatus {
-  available, // В наявності / На місці
-  loaned,    // Видано / позичено
-  inRepair,  // В ремонті / Ремонт
+  available, // На місці
+  loaned, // Видано
+  inRepair, // Ремонт
 }
 
-/// Модель інструмента у каталозі домашніх інструментів
-class ToolItem {
+/// Модель інструмента для роботи з Cloud Firestore та локальним UI (Варіант 22).
+class ToolItem extends Equatable {
   final String id;
   final String name;
   final String category;
   final String location;
-  final String condition; // Відмінний, Добрий, Задовільний
+  final String condition;
   final ToolStatus status;
   final String? loanedTo;
   final String? loanedDate;
@@ -19,6 +22,7 @@ class ToolItem {
   final String? serialNumber;
   final String? purchaseDate;
   final String? notes;
+  final String? photoUrl;
 
   const ToolItem({
     required this.id,
@@ -34,6 +38,7 @@ class ToolItem {
     this.serialNumber,
     this.purchaseDate,
     this.notes,
+    this.photoUrl,
   });
 
   String get statusTitle {
@@ -48,7 +53,6 @@ class ToolItem {
   }
 
   ToolItem copyWith({
-    String? id,
     String? name,
     String? category,
     String? location,
@@ -61,21 +65,115 @@ class ToolItem {
     String? serialNumber,
     String? purchaseDate,
     String? notes,
+    String? photoUrl,
+    bool clearLoan = false,
+    bool clearPhoto = false,
   }) {
     return ToolItem(
-      id: id ?? this.id,
+      id: id,
       name: name ?? this.name,
       category: category ?? this.category,
       location: location ?? this.location,
       condition: condition ?? this.condition,
       status: status ?? this.status,
-      loanedTo: loanedTo ?? this.loanedTo,
-      loanedDate: loanedDate ?? this.loanedDate,
-      expectedReturnDate: expectedReturnDate ?? this.expectedReturnDate,
+      loanedTo: clearLoan ? null : (loanedTo ?? this.loanedTo),
+      loanedDate: clearLoan ? null : (loanedDate ?? this.loanedDate),
+      expectedReturnDate:
+          clearLoan ? null : (expectedReturnDate ?? this.expectedReturnDate),
       description: description ?? this.description,
       serialNumber: serialNumber ?? this.serialNumber,
       purchaseDate: purchaseDate ?? this.purchaseDate,
       notes: notes ?? this.notes,
+      photoUrl: clearPhoto ? null : (photoUrl ?? this.photoUrl),
     );
   }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'id': id,
+      'name': name,
+      'category': category,
+      'location': location,
+      'condition': condition,
+      'status': status.name,
+      'loanedTo': loanedTo,
+      'loanedDate': loanedDate,
+      'expectedReturnDate': expectedReturnDate,
+      'description': description,
+      'serialNumber': serialNumber,
+      'purchaseDate': purchaseDate,
+      'notes': notes,
+      'photoUrl': photoUrl,
+      'updatedAt': FieldValue.serverTimestamp(),
+    };
+  }
+
+  /// Серіалізація без FieldValue (зручно для тестів та кешування).
+  Map<String, dynamic> toPlainMap() {
+    return {
+      'id': id,
+      'name': name,
+      'category': category,
+      'location': location,
+      'condition': condition,
+      'status': status.name,
+      'loanedTo': loanedTo,
+      'loanedDate': loanedDate,
+      'expectedReturnDate': expectedReturnDate,
+      'description': description,
+      'serialNumber': serialNumber,
+      'purchaseDate': purchaseDate,
+      'notes': notes,
+      'photoUrl': photoUrl,
+    };
+  }
+
+  factory ToolItem.fromMap(Map<String, dynamic> map, {String? id}) {
+    final statusName = map['status'] as String? ?? ToolStatus.available.name;
+    final parsedStatus = ToolStatus.values.firstWhere(
+      (s) => s.name == statusName,
+      orElse: () => ToolStatus.available,
+    );
+    return ToolItem(
+      id: id ?? (map['id'] as String? ?? ''),
+      name: map['name'] as String? ?? '',
+      category: map['category'] as String? ?? 'Інше',
+      location: map['location'] as String? ?? '',
+      condition: map['condition'] as String? ?? 'Добрий',
+      status: parsedStatus,
+      loanedTo: map['loanedTo'] as String?,
+      loanedDate: map['loanedDate'] as String?,
+      expectedReturnDate: map['expectedReturnDate'] as String?,
+      description: map['description'] as String? ?? '',
+      serialNumber: map['serialNumber'] as String?,
+      purchaseDate: map['purchaseDate'] as String?,
+      notes: map['notes'] as String?,
+      photoUrl: map['photoUrl'] as String?,
+    );
+  }
+
+  factory ToolItem.fromFirestore(
+    DocumentSnapshot<Map<String, dynamic>> doc,
+  ) {
+    final data = doc.data() ?? <String, dynamic>{};
+    return ToolItem.fromMap(data, id: doc.id);
+  }
+
+  @override
+  List<Object?> get props => [
+        id,
+        name,
+        category,
+        location,
+        condition,
+        status,
+        loanedTo,
+        loanedDate,
+        expectedReturnDate,
+        description,
+        serialNumber,
+        purchaseDate,
+        notes,
+        photoUrl,
+      ];
 }

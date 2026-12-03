@@ -2,18 +2,33 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/app_text_field.dart';
 import '../../core/widgets/primary_button.dart';
+import '../../repositories/auth_repository.dart';
+import '../../services/analytics_service.dart';
 
 /// Екран відновлення пароля (S-03, FR-03, image3.png)
+/// Інтегровано з Firebase Authentication sendPasswordResetEmail.
 class ForgotPasswordScreen extends StatefulWidget {
-  const ForgotPasswordScreen({super.key});
+  final AuthRepository? authRepository;
+
+  const ForgotPasswordScreen({super.key, this.authRepository});
 
   @override
   State<ForgotPasswordScreen> createState() => _ForgotPasswordScreenState();
 }
 
 class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
+  late final AuthRepository _authRepository;
   final _emailController = TextEditingController(text: 'vlad@example.com');
+  final _formKey = GlobalKey<FormState>();
   bool _isLoading = false;
+  bool _isSent = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _authRepository = widget.authRepository ?? FirebaseAuthRepository();
+    AnalyticsService().logScreenView(screenName: 'ForgotPasswordScreen');
+  }
 
   @override
   void dispose() {
@@ -21,16 +36,65 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     super.dispose();
   }
 
-  void _handleReset() {
+  String? _validateEmail(String? value) {
+    if (value == null || value.trim().isEmpty) {
+      return 'Введіть адресу електронної пошти';
+    }
+    final emailRegex = RegExp(r'^[\w\.-]+@([\w-]+\.)+[\w-]{2,4}$');
+    if (!emailRegex.hasMatch(value.trim())) {
+      return 'Введіть коректну адресу пошти (наприклад: name@domain.com)';
+    }
+    return null;
+  }
+
+  Future<void> _handleReset() async {
+    if (!_formKey.currentState!.validate()) {
+      return;
+    }
+
     setState(() => _isLoading = true);
-    Future.delayed(const Duration(milliseconds: 300), () {
+
+    try {
+      await _authRepository.sendPasswordResetEmail(_emailController.text.trim());
+      await AnalyticsService().logEvent(
+        name: 'password_reset_requested',
+        parameters: {'email': _emailController.text.trim()},
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        _isSent = true;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Інструкції для відновлення надіслано на вашу електронну пошту!'),
+          backgroundColor: Color(0xFF2E7D32),
+          duration: Duration(seconds: 4),
+        ),
+      );
+    } on AuthException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.message),
+          backgroundColor: const Color(0xFFBA1A1A),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Помилка надсилання: ${e.toString()}'),
+          backgroundColor: const Color(0xFFBA1A1A),
+        ),
+      );
+    } finally {
       if (mounted) {
         setState(() => _isLoading = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Посилання на відновлення надіслано на вашу пошту!')),
-        );
       }
-    });
+    }
   }
 
   @override
@@ -55,74 +119,94 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
           child: SingleChildScrollView(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 96,
-                      height: 96,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFD1EAE5),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.mail_outline_rounded,
-                        color: AppTheme.primaryTeal,
-                        size: 44,
-                      ),
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: Container(
+                padding: const EdgeInsets.all(32),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: const Color(0xFFE2EBE9), width: 1.5),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.04),
+                      blurRadius: 16,
+                      offset: const Offset(0, 4),
                     ),
-                  ),
-                  const SizedBox(height: 28),
-                  const Text(
-                    'Забули пароль?',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.bold,
-                      color: Color(0xFF191C1C),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Вкажіть електронну пошту — ми надішлемо посилання для створення нового пароля.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 15,
-                      color: Color(0xFF52605E),
-                      height: 1.4,
-                    ),
-                  ),
-                  const SizedBox(height: 32),
-                  AppTextField(
-                    controller: _emailController,
-                    label: 'Електронна пошта',
-                    keyboardType: TextInputType.emailAddress,
-                  ),
-                  const SizedBox(height: 28),
-                  PrimaryButton(
-                    text: 'Надіслати посилання',
-                    isLoading: _isLoading,
-                    onPressed: _handleReset,
-                  ),
-                  const SizedBox(height: 24),
-                  Center(
-                    child: TextButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      style: TextButton.styleFrom(
-                        foregroundColor: AppTheme.primaryTeal,
-                      ),
-                      child: const Text(
-                        'Повернутися до входу',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
+                  ],
+                ),
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 96,
+                          height: 96,
+                          decoration: BoxDecoration(
+                            color: _isSent ? const Color(0xFFD4EED8) : const Color(0xFFD1EAE5),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            _isSent ? Icons.mark_email_read_outlined : Icons.mail_outline_rounded,
+                            color: _isSent ? const Color(0xFF2E7D32) : AppTheme.primaryTeal,
+                            size: 44,
+                          ),
                         ),
                       ),
-                    ),
+                      const SizedBox(height: 28),
+                      Text(
+                        _isSent ? 'Лист надіслано!' : 'Забули пароль?',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF191C1C),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        _isSent
+                            ? 'Перевірте вашу поштову скриньку ${_emailController.text} та перейдіть за посиланням для встановлення нового пароля.'
+                            : 'Вкажіть електронну пошту — ми надішлемо посилання для відновлення пароля через сервіс Firebase Auth.',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          color: Color(0xFF52605E),
+                          height: 1.4,
+                        ),
+                      ),
+                      const SizedBox(height: 32),
+                      if (!_isSent) ...[
+                        AppTextField(
+                          controller: _emailController,
+                          label: 'Електронна пошта',
+                          prefixIcon: Icons.email_outlined,
+                          keyboardType: TextInputType.emailAddress,
+                          validator: _validateEmail,
+                        ),
+                        const SizedBox(height: 28),
+                        PrimaryButton(
+                          text: 'Надіслати інструкцію',
+                          isLoading: _isLoading,
+                          onPressed: _handleReset,
+                        ),
+                      ] else ...[
+                        PrimaryButton(
+                          text: 'Повернутися до входу',
+                          onPressed: () => Navigator.of(context).pop(),
+                        ),
+                        const SizedBox(height: 12),
+                        TextButton(
+                          onPressed: () {
+                            setState(() => _isSent = false);
+                          },
+                          child: const Text('Надіслати ще раз'),
+                        ),
+                      ],
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
           ),

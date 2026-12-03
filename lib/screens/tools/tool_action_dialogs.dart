@@ -1,55 +1,121 @@
 import 'package:flutter/material.dart';
-import '../../core/constants/app_constants.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../../blocs/tools/tools_cubit.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/app_text_field.dart';
 import '../../models/tool_item.dart';
 
-/// Модальні вікна та форми для виконання операцій: Видати, Повернути, Редагувати, Додати та Видалити інструмент.
+/// Модальні вікна та форми для операцій через [ToolsCubit] (Cloud Firestore):
+/// Видати, Повернути (зі станом після використання), Редагувати, Змінити стан, Видалити.
 class ToolActionDialogs {
-  /// 1. Діалог видачі інструмента або повернення позиченого
-  static Future<ToolItem?> showLoanDialog(BuildContext context, ToolItem tool) async {
+  /// 1. Діалог видачі інструмента або повернення позиченого (FR-10)
+  static Future<ToolItem?> showLoanDialog(
+    BuildContext context,
+    ToolItem tool,
+  ) async {
+    final cubit = context.read<ToolsCubit>();
+    final messenger = ScaffoldMessenger.of(context);
+
     if (tool.status == ToolStatus.loaned) {
-      // Якщо інструмент уже видано - пропонуємо оформити повернення
+      String conditionAfter = tool.condition.contains('Ремонт')
+          ? 'Добрий'
+          : tool.condition;
+      const conditions = ['Відмінний', 'Добрий', 'Потребує ремонту'];
+
       final confirmed = await showDialog<bool>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: const Row(
-            children: [
-              Icon(Icons.assignment_return_outlined, color: AppTheme.primaryTeal),
-              SizedBox(width: 10),
-              Text('Повернення інструмента', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setState) => AlertDialog(
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            title: const Row(
+              children: [
+                Icon(Icons.assignment_return_outlined,
+                    color: AppTheme.primaryTeal),
+                SizedBox(width: 10),
+                Text(
+                  'Повернення інструмента',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 420,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Інструмент "${tool.name}" зараз перебуває у позиці: ${tool.loanedTo ?? "позичальника"}.\nЗафіксувати повернення на місце (${tool.location})?',
+                    style: const TextStyle(fontSize: 15, height: 1.4),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Стан після повернення:',
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 6),
+                  RadioGroup<String>(
+                    groupValue: conditionAfter,
+                    onChanged: (val) {
+                      if (val != null) setState(() => conditionAfter = val);
+                    },
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: conditions
+                          .map((c) => RadioListTile<String>(
+                                dense: true,
+                                contentPadding: EdgeInsets.zero,
+                                title: Text(c),
+                                value: c,
+                                activeColor: AppTheme.primaryTeal,
+                              ))
+                          .toList(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actionsPadding:
+                const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Скасувати',
+                    style: TextStyle(color: Color(0xFF52605E))),
+              ),
+              ElevatedButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryTeal,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                ),
+                child: const Text('Підтвердити повернення'),
+              ),
             ],
           ),
-          content: Text(
-            'Інструмент "${tool.name}" зараз перебуває у позиці: ${tool.loanedTo ?? "позичальника"}.\n\nЗафіксувати повернення інструмента на своє місце зберігання (${tool.location})?',
-            style: const TextStyle(fontSize: 15, height: 1.4),
-          ),
-          actionsPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Скасувати', style: TextStyle(color: Color(0xFF52605E))),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.primaryTeal,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              ),
-              child: const Text('Підтвердити повернення'),
-            ),
-          ],
         ),
       );
 
       if (confirmed == true) {
-        AppConstants.returnTool(tool.id);
-        final updated = AppConstants.tools.firstWhere((t) => t.id == tool.id);
-        ScaffoldMessenger.of(context).showSnackBar(
+        await cubit.returnTool(tool, conditionAfter: conditionAfter);
+        final updated = cubit.state.tools.firstWhere(
+          (t) => t.id == tool.id,
+          orElse: () => tool.copyWith(
+            condition: conditionAfter,
+            status: conditionAfter.toLowerCase().contains('ремонт')
+                ? ToolStatus.inRepair
+                : ToolStatus.available,
+            clearLoan: true,
+          ),
+        );
+        messenger.showSnackBar(
           SnackBar(
-            content: Text('Інструмент "${tool.name}" успішно повернено до комори!'),
+            content:
+                Text('Інструмент "${tool.name}" успішно повернено до комори!'),
             backgroundColor: AppTheme.primaryTeal,
           ),
         );
@@ -58,12 +124,11 @@ class ToolActionDialogs {
       return null;
     }
 
-    // Якщо інструмент в наявності - відкриваємо форму видачі
     final personController = TextEditingController(text: 'Сусід Андрій');
     final daysController = TextEditingController(text: '7');
     final notesController = TextEditingController();
 
-    final result = await showDialog<ToolItem?>(
+    final payload = await showDialog<({String person, String days, String note})?>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -74,7 +139,8 @@ class ToolActionDialogs {
             Expanded(
               child: Text(
                 'Видати: ${tool.name}',
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                style:
+                    const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -114,24 +180,33 @@ class ToolActionDialogs {
             ),
           ),
         ),
-        actionsPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        actionsPadding:
+            const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(null),
-            child: const Text('Скасувати', style: TextStyle(color: Color(0xFF52605E))),
+            child: const Text('Скасувати',
+                style: TextStyle(color: Color(0xFF52605E))),
           ),
           ElevatedButton(
             onPressed: () {
-              final person = personController.text.trim().isEmpty ? 'Сусід' : personController.text.trim();
-              final days = daysController.text.trim().isEmpty ? '7' : daysController.text.trim();
-              AppConstants.loanTool(tool.id, person, days);
-              final updated = AppConstants.tools.firstWhere((t) => t.id == tool.id);
-              Navigator.of(ctx).pop(updated);
+              final person = personController.text.trim().isEmpty
+                  ? 'Сусід'
+                  : personController.text.trim();
+              final days = daysController.text.trim().isEmpty
+                  ? '7'
+                  : daysController.text.trim();
+              Navigator.of(ctx).pop((
+                person: person,
+                days: days,
+                note: notesController.text.trim(),
+              ));
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: AppTheme.primaryTeal,
               foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12)),
             ),
             child: const Text('Видати інструмент'),
           ),
@@ -139,19 +214,37 @@ class ToolActionDialogs {
       ),
     );
 
-    if (result != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
+    if (payload != null) {
+      await cubit.loanTool(tool, payload.person, payload.days, payload.note);
+      final updated = cubit.state.tools.firstWhere(
+        (t) => t.id == tool.id,
+        orElse: () => tool.copyWith(
+          status: ToolStatus.loaned,
+          loanedTo: payload.person,
+          loanedDate: 'сьогодні',
+          expectedReturnDate: '${payload.days} днів',
+        ),
+      );
+      messenger.showSnackBar(
         SnackBar(
-          content: Text('Інструмент "${result.name}" видано: ${result.loanedTo}!'),
+          content:
+              Text('Інструмент "${updated.name}" видано: ${updated.loanedTo}!'),
           backgroundColor: AppTheme.primaryTeal,
         ),
       );
+      return updated;
     }
-    return result;
+    return null;
   }
 
   /// 2. Діалог редагування параметрів інструмента
-  static Future<ToolItem?> showEditToolDialog(BuildContext context, ToolItem tool) async {
+  static Future<ToolItem?> showEditToolDialog(
+    BuildContext context,
+    ToolItem tool,
+  ) async {
+    final cubit = context.read<ToolsCubit>();
+    final messenger = ScaffoldMessenger.of(context);
+
     final nameController = TextEditingController(text: tool.name);
     final locationController = TextEditingController(text: tool.location);
     final notesController = TextEditingController(text: tool.notes ?? '');
@@ -172,12 +265,14 @@ class ToolActionDialogs {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           title: const Row(
             children: [
               Icon(Icons.edit_outlined, color: AppTheme.primaryTeal),
               SizedBox(width: 10),
-              Text('Редагувати інструмент', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+              Text('Редагувати інструмент',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
             ],
           ),
           content: SizedBox(
@@ -195,18 +290,23 @@ class ToolActionDialogs {
                   InputDecorator(
                     decoration: InputDecoration(
                       labelText: 'Категорія',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12)),
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 4),
                     ),
                     child: DropdownButtonHideUnderline(
                       child: DropdownButton<String>(
                         value: selectedCategory,
                         isExpanded: true,
                         items: categories
-                            .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                            .map((c) =>
+                                DropdownMenuItem(value: c, child: Text(c)))
                             .toList(),
                         onChanged: (val) {
-                          if (val != null) setState(() => selectedCategory = val);
+                          if (val != null) {
+                            setState(() => selectedCategory = val);
+                          }
                         },
                       ),
                     ),
@@ -220,18 +320,23 @@ class ToolActionDialogs {
                   InputDecorator(
                     decoration: InputDecoration(
                       labelText: 'Технічний стан',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12)),
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 4),
                     ),
                     child: DropdownButtonHideUnderline(
                       child: DropdownButton<String>(
                         value: selectedCondition,
                         isExpanded: true,
                         items: conditions
-                            .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                            .map((c) =>
+                                DropdownMenuItem(value: c, child: Text(c)))
                             .toList(),
                         onChanged: (val) {
-                          if (val != null) setState(() => selectedCondition = val);
+                          if (val != null) {
+                            setState(() => selectedCondition = val);
+                          }
                         },
                       ),
                     ),
@@ -246,33 +351,44 @@ class ToolActionDialogs {
               ),
             ),
           ),
-          actionsPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          actionsPadding:
+              const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(null),
-              child: const Text('Скасувати', style: TextStyle(color: Color(0xFF52605E))),
+              child: const Text('Скасувати',
+                  style: TextStyle(color: Color(0xFF52605E))),
             ),
             ElevatedButton(
               onPressed: () {
-                final newName = nameController.text.trim().isEmpty ? tool.name : nameController.text.trim();
-                final newLocation = locationController.text.trim().isEmpty ? tool.location : locationController.text.trim();
-                final isRepair = selectedCondition.contains('Ремонт');
+                final newName = nameController.text.trim().isEmpty
+                    ? tool.name
+                    : nameController.text.trim();
+                final newLocation = locationController.text.trim().isEmpty
+                    ? tool.location
+                    : locationController.text.trim();
+                final isRepair =
+                    selectedCondition.toLowerCase().contains('ремонт');
 
                 final updated = tool.copyWith(
                   name: newName,
                   category: selectedCategory,
                   location: newLocation,
                   condition: selectedCondition,
-                  status: isRepair ? ToolStatus.inRepair : (tool.status == ToolStatus.inRepair ? ToolStatus.available : tool.status),
+                  status: isRepair
+                      ? ToolStatus.inRepair
+                      : (tool.status == ToolStatus.inRepair
+                          ? ToolStatus.available
+                          : tool.status),
                   notes: notesController.text.trim(),
                 );
-                AppConstants.updateTool(updated);
                 Navigator.of(ctx).pop(updated);
               },
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppTheme.primaryTeal,
                 foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12)),
               ),
               child: const Text('Зберегти зміни'),
             ),
@@ -282,9 +398,10 @@ class ToolActionDialogs {
     );
 
     if (result != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      await cubit.updateTool(result);
+      messenger.showSnackBar(
         SnackBar(
-          content: Text('Дані інструмента "${result.name}" успішно оновлено!'),
+          content: Text('Дані інструмента "${result.name}" оновлено у Firestore!'),
           backgroundColor: AppTheme.primaryTeal,
         ),
       );
@@ -292,46 +409,50 @@ class ToolActionDialogs {
     return result;
   }
 
-  /// 3. Діалог швидкої зміни стану (для мобільного екрана)
-  static Future<ToolItem?> showChangeConditionDialog(BuildContext context, ToolItem tool) async {
+  /// 3. Діалог швидкої зміни стану
+  static Future<ToolItem?> showChangeConditionDialog(
+    BuildContext context,
+    ToolItem tool,
+  ) async {
+    final cubit = context.read<ToolsCubit>();
+    final messenger = ScaffoldMessenger.of(context);
     final conditions = ['Відмінний', 'Добрий стан', 'Потребує ремонту'];
-    String chosen = tool.condition;
+    String chosen = conditions.contains(tool.condition)
+        ? tool.condition
+        : conditions.first;
 
-    final result = await showDialog<ToolItem?>(
+    final chosenCondition = await showDialog<String?>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: const Text('Змінити стан інструмента', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: conditions.map((cond) {
-              return RadioListTile<String>(
-                title: Text(cond),
-                value: cond,
-                groupValue: chosen,
-                activeColor: AppTheme.primaryTeal,
-                onChanged: (val) {
-                  if (val != null) setState(() => chosen = val);
-                },
-              );
-            }).toList(),
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Text('Змінити стан інструмента',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          content: RadioGroup<String>(
+            groupValue: chosen,
+            onChanged: (val) {
+              if (val != null) setState(() => chosen = val);
+            },
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: conditions
+                  .map((cond) => RadioListTile<String>(
+                        title: Text(cond),
+                        value: cond,
+                        activeColor: AppTheme.primaryTeal,
+                      ))
+                  .toList(),
+            ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(null),
-              child: const Text('Скасувати', style: TextStyle(color: Color(0xFF52605E))),
+              child: const Text('Скасувати',
+                  style: TextStyle(color: Color(0xFF52605E))),
             ),
             ElevatedButton(
-              onPressed: () {
-                final isRepair = chosen.contains('ремонт');
-                final updated = tool.copyWith(
-                  condition: chosen,
-                  status: isRepair ? ToolStatus.inRepair : (tool.status == ToolStatus.inRepair ? ToolStatus.available : tool.status),
-                );
-                AppConstants.updateTool(updated);
-                Navigator.of(ctx).pop(updated);
-              },
+              onPressed: () => Navigator.of(ctx).pop(chosen),
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppTheme.primaryTeal,
                 foregroundColor: Colors.white,
@@ -343,157 +464,31 @@ class ToolActionDialogs {
       ),
     );
 
-    if (result != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
+    if (chosenCondition != null) {
+      await cubit.changeCondition(tool, chosenCondition);
+      final updated = cubit.state.tools.firstWhere(
+        (t) => t.id == tool.id,
+        orElse: () => tool.copyWith(condition: chosenCondition),
+      );
+      messenger.showSnackBar(
         SnackBar(
-          content: Text('Стан оновлено: ${result.condition}'),
+          content: Text('Стан оновлено: ${updated.condition}'),
           backgroundColor: AppTheme.primaryTeal,
         ),
       );
+      return updated;
     }
-    return result;
+    return null;
   }
 
-  /// 4. Діалог додавання нового інструмента
-  static Future<ToolItem?> showAddToolDialog(BuildContext context) async {
-    final nameController = TextEditingController();
-    final locationController = TextEditingController(text: 'Гараж · стелаж А');
-    final notesController = TextEditingController();
-    String selectedCategory = 'Електроінструмент';
-    String selectedCondition = 'Відмінний';
+  /// 4. Діалог видалення інструмента (FR-08)
+  static Future<bool> showDeleteDialog(
+    BuildContext context,
+    ToolItem tool,
+  ) async {
+    final cubit = context.read<ToolsCubit>();
+    final messenger = ScaffoldMessenger.of(context);
 
-    final categories = ['Електроінструмент', 'Електро', 'Ручні', 'Інше'];
-    final conditions = ['Відмінний', 'Добрий стан', 'Добрий', 'Ремонт'];
-
-    final result = await showDialog<ToolItem?>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: const Row(
-            children: [
-              Icon(Icons.add_circle_outline, color: AppTheme.primaryTeal),
-              SizedBox(width: 10),
-              Text('Новий інструмент', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-            ],
-          ),
-          content: SizedBox(
-            width: 460,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  AppTextField(
-                    controller: nameController,
-                    label: 'Назва інструмента',
-                    hint: 'Наприклад: Перфоратор Makita HR2470',
-                  ),
-                  const SizedBox(height: 14),
-                  InputDecorator(
-                    decoration: InputDecoration(
-                      labelText: 'Категорія',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                    ),
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<String>(
-                        value: selectedCategory,
-                        isExpanded: true,
-                        items: categories
-                            .map((c) => DropdownMenuItem(value: c, child: Text(c)))
-                            .toList(),
-                        onChanged: (val) {
-                          if (val != null) setState(() => selectedCategory = val);
-                        },
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  AppTextField(
-                    controller: locationController,
-                    label: 'Місце зберігання',
-                    hint: 'Гараж, Комора, тощо',
-                  ),
-                  const SizedBox(height: 14),
-                  InputDecorator(
-                    decoration: InputDecoration(
-                      labelText: 'Технічний стан',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                    ),
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<String>(
-                        value: selectedCondition,
-                        isExpanded: true,
-                        items: conditions
-                            .map((c) => DropdownMenuItem(value: c, child: Text(c)))
-                            .toList(),
-                        onChanged: (val) {
-                          if (val != null) setState(() => selectedCondition = val);
-                        },
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  AppTextField(
-                    controller: notesController,
-                    label: 'Нотатки (необовʼязково)',
-                  ),
-                ],
-              ),
-            ),
-          ),
-          actionsPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(null),
-              child: const Text('Скасувати', style: TextStyle(color: Color(0xFF52605E))),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                final name = nameController.text.trim();
-                if (name.isEmpty) return;
-
-                final newTool = ToolItem(
-                  id: 'tool_${DateTime.now().millisecondsSinceEpoch}',
-                  name: name,
-                  category: selectedCategory,
-                  location: locationController.text.trim().isEmpty ? 'Гараж' : locationController.text.trim(),
-                  condition: selectedCondition,
-                  status: selectedCondition.contains('Ремонт') ? ToolStatus.inRepair : ToolStatus.available,
-                  description: 'Користувацький інструмент доданий до домашньої комори.',
-                  purchaseDate: 'сьогодні',
-                  notes: notesController.text.trim(),
-                );
-                AppConstants.addTool(newTool);
-                Navigator.of(ctx).pop(newTool);
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.primaryTeal,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              ),
-              child: const Text('Додати інструмент'),
-            ),
-          ],
-        ),
-      ),
-    );
-
-    if (result != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Інструмент "${result.name}" успішно додано до каталогу!'),
-          backgroundColor: AppTheme.primaryTeal,
-        ),
-      );
-    }
-    return result;
-  }
-
-  /// 5. Діалог видалення інструмента
-  static Future<bool> showDeleteDialog(BuildContext context, ToolItem tool) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -502,25 +497,29 @@ class ToolActionDialogs {
           children: [
             Icon(Icons.delete_outline, color: Color(0xFFA82222)),
             SizedBox(width: 10),
-            Text('Видалити інструмент?', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            Text('Видалити інструмент?',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
           ],
         ),
         content: Text(
-          'Ви дійсно бажаєте безповоротно видалити "${tool.name}" з каталогу?',
+          'Ви дійсно бажаєте безповоротно видалити "${tool.name}" разом із його історією та фото?',
           style: const TextStyle(fontSize: 15),
         ),
-        actionsPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        actionsPadding:
+            const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Скасувати', style: TextStyle(color: Color(0xFF52605E))),
+            child: const Text('Скасувати',
+                style: TextStyle(color: Color(0xFF52605E))),
           ),
           ElevatedButton(
             onPressed: () => Navigator.of(ctx).pop(true),
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFFA82222),
               foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12)),
             ),
             child: const Text('Видалити'),
           ),
@@ -529,10 +528,10 @@ class ToolActionDialogs {
     );
 
     if (confirmed == true) {
-      AppConstants.deleteTool(tool.id);
-      ScaffoldMessenger.of(context).showSnackBar(
+      await cubit.deleteTool(tool);
+      messenger.showSnackBar(
         SnackBar(
-          content: Text('Інструмент "${tool.name}" видалено.'),
+          content: Text('Інструмент "${tool.name}" видалено з Firestore.'),
           backgroundColor: const Color(0xFFA82222),
         ),
       );

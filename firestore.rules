@@ -1,0 +1,26 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Дані кожного користувача ізольовані у документі users/{uid} та його підколекціях.
+    // Доступ дозволено лише авторизованому власнику облікового запису (request.auth.uid == uid).
+    match /users/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+
+      // Підколекція інструментів користувача
+      match /tools/{toolId} {
+        allow read, write: if request.auth != null && request.auth.uid == uid;
+      }
+
+      // Підколекція місць зберігання інструментів
+      match /locations/{locationId} {
+        allow read, write: if request.auth != null && request.auth.uid == uid;
+      }
+
+      // Підколекція журналу історії (згідно специфікації ЛР №2 записи історії не редагуються)
+      match /history/{recordId} {
+        allow read, create, delete: if request.auth != null && request.auth.uid == uid;
+        allow update: if false;
+      }
+    }
+  }
+}
